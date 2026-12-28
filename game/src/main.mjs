@@ -4,32 +4,38 @@
 // than the opponent's nearest. A scoring team gives up the hammer; a blank end keeps it.
 // Delivered stones must fully cross the hog line; stones past the back line are out of play.
 import {
-  HOUSE_X, HOUSE_Y, HACK_X, HACK_Y, V_MAX, TEAM_RED, TEAM_YELLOW, clamp,
-  newStone, stepStones, simulateShot, allStopped, scoreHouse, hammerAfterEnd, STEP,
+  HOUSE_X, HOUSE_Y, HOUSE_R, STONE_R, HACK_X, HACK_Y, V_MAX, TEAM_RED, TEAM_YELLOW, clamp,
+  newStone, stepStones, simulateShot, allStopped, scoreHouse, hammerAfterEnd, STEP, distToButton,
 } from './physics.mjs';
 import { aiChooseShot } from './ai.mjs';
 import * as audio from './audio.mjs';
-import { drawFrame } from './render.mjs';
+import { drawFrame, makeView, screenToWorld } from './render.mjs';
 import { DEMOS } from './demo.mjs';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
+let layout = makeView(window.innerWidth, window.innerHeight);
+let pxScale = 1;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+  canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+  layout = makeView(window.innerWidth, window.innerHeight);
+  pxScale = canvas.width / layout.w;
+}
+resize();
+window.addEventListener('resize', () => { resize(); if (paused) draw(); });
 
 const dom = {
-  sR: document.getElementById('sR'), sY: document.getElementById('sY'),
-  hR: document.getElementById('hR'), hY: document.getElementById('hY'),
-  cardRed: document.getElementById('cardRed'), cardYellow: document.getElementById('cardYellow'),
-  tLabel: document.getElementById('tLabel'), tStone: document.getElementById('tStone'), tHint: document.getElementById('tHint'),
-  status: document.getElementById('status'), endLabel: document.getElementById('endLabel'),
   overlay: document.getElementById('overlay'), oTitle: document.getElementById('oTitle'), oMsg: document.getElementById('oMsg'),
   keys: document.getElementById('keys'), difficultyRow: document.getElementById('difficultyRow'), bPrimary: document.getElementById('bPrimary'),
-  bMute: document.getElementById('bMute'),
   card: document.querySelector('#overlay .card'),
 };
 
 const MAX_PER_END = 8;
 const TOTAL_ENDS = 3;
 const POWER_DIST = 520;
+const AIM_SPAN = 0.255;        // widest launch angle off the centre line (keeps stones on the ice)
 
 // ---- state ----
 let phase = 'menu';
@@ -40,13 +46,15 @@ let throwCount = 0;
 let stones = [];
 let totalScore = [0, 0];
 let endScore = [0, 0];
+let endHistory = [];
+let hud = { status: 'Siap', turn: 'Siap bermain' };
 let sweepActive = false;
 let paused = false;
 let autoMode = false;
 let aimAngle = -Math.PI / 2;
 let aimPower = 0.6;
 let dragging = false;
-let pointer = { x: 480, y: 380 };
+let pointer = { x: HOUSE_X, y: HOUSE_Y };
 let lastTime = 0, acc = 0;
 let particles = [];
 let aiAim = null;
@@ -93,7 +101,7 @@ function clearTimers() {
 function resetAll() {
   clearTimers();
   endNo = 1; hammerTeam = TEAM_YELLOW; throwCount = 0; stones = []; particles = [];
-  totalScore = [0, 0]; endScore = [0, 0]; sweepActive = false; dragging = false; aiAim = null;
+  totalScore = [0, 0]; endScore = [0, 0]; endHistory = []; sweepActive = false; dragging = false; aiAim = null;
   paused = false;
   showMenu();
   syncUI();
@@ -102,7 +110,7 @@ function resetAll() {
 function startGame(diff) {
   clearTimers();
   difficulty = diff;
-  endNo = 1; totalScore = [0, 0]; endScore = [0, 0]; stones = []; particles = [];
+  endNo = 1; totalScore = [0, 0]; endScore = [0, 0]; endHistory = []; stones = []; particles = [];
   hammerTeam = TEAM_YELLOW; throwCount = 0; sweepActive = false; dragging = false; aiAim = null;
   paused = false;
   hideOverlay();
@@ -113,7 +121,7 @@ function startGame(diff) {
 function startEnd() {
   clearTimers();
   stones = []; particles = []; throwCount = 0; endScore = [0, 0]; sweepActive = false; dragging = false; aiAim = null;
-  pointer = { x: HOUSE_X, y: HOUSE_Y - 40 };
+  pointer = { x: HOUSE_X, y: HOUSE_Y };
   phase = currentTeam() === TEAM_RED ? 'aim' : 'ai';
   if (phase === 'aim') updateAimFromPointer(); else scheduleAI();
   syncUI();
@@ -125,7 +133,7 @@ function endThrow() {
   aiAim = null;
   sweepActive = false;
   if (throwCount >= MAX_PER_END * 2) { scoreEnd(); return; }
-  pointer = { x: HOUSE_X, y: HOUSE_Y - 40 };
+  pointer = { x: HOUSE_X, y: HOUSE_Y };
   phase = currentTeam() === TEAM_RED ? 'aim' : 'ai';
   if (phase === 'aim') updateAimFromPointer(); else scheduleAI();
   syncUI();
@@ -166,6 +174,7 @@ function throwWith(angle, power) {
 
 function scoreEnd() {
   endScore = scoreHouse(stones);
+  endHistory.push([endScore[0], endScore[1]]);
   totalScore[0] += endScore[0];
   totalScore[1] += endScore[1];
 
@@ -200,66 +209,39 @@ function nextEnd() {
   startEnd();
 }
 
-// ---- HUD ----
+// ---- HUD state (painted on the canvas by render.mjs) ----
 function syncUI() {
-  dom.sR.textContent = totalScore[0];
-  dom.sY.textContent = totalScore[1];
-  dom.hR.style.display = hammerTeam === TEAM_RED ? 'inline-block' : 'none';
-  dom.hY.style.display = hammerTeam === TEAM_YELLOW ? 'inline-block' : 'none';
-
   const t = currentTeam();
   const live = phase !== 'menu' && phase !== 'endScore' && phase !== 'gameOver';
-  if (phase === 'menu') {
-    dom.tLabel.textContent = 'Siap bermain';
-    dom.tLabel.className = 'turnline';
-  } else if (!live) {
-    dom.tLabel.textContent = phase === 'endScore' ? 'End selesai' : 'Permainan selesai';
-    dom.tLabel.className = 'turnline';
-  } else {
-    dom.tLabel.textContent = 'Giliran: ' + (t === TEAM_RED ? 'Merah' : 'Kuning (AI)');
-    dom.tLabel.className = 'turnline ' + (t === TEAM_RED ? 'red' : 'yellow');
-  }
+  let turn, status;
+  if (phase === 'menu') turn = 'Siap bermain';
+  else if (!live) turn = phase === 'endScore' ? 'End selesai' : 'Permainan selesai';
+  else turn = 'Giliran: ' + (t === TEAM_RED ? 'Merah' : 'Kuning (AI)');
 
-  const made = throwsMadeBy(t);
-  dom.tStone.textContent = phase === 'menu' ? '—' : `Batu ${Math.min(made + 1, MAX_PER_END)} / ${MAX_PER_END}`;
-  dom.endLabel.textContent = `End ${Math.min(endNo, TOTAL_ENDS)} / ${TOTAL_ENDS}`;
-  dom.cardRed.classList.toggle('active', live && t === TEAM_RED);
-  dom.cardYellow.classList.toggle('active', live && t === TEAM_YELLOW);
-
-  if (phase === 'menu') {
-    dom.status.textContent = 'Siap';
-    dom.tHint.textContent = 'Pilih kesulitan untuk mulai bermain';
-  } else if (phase === 'aim' || phase === 'power') {
-    dom.status.textContent = phase === 'power' ? 'Atur kekuatan' : 'Siap lempar';
-    dom.tHint.textContent = phase === 'power' ? 'Tarik untuk kekuatan, lepas untuk lempar' : 'Arahkan kursor, tahan & tarik, lepas untuk lempar · S = sapu';
-  } else if (phase === 'ai') {
-    dom.status.textContent = 'AI berpikir…';
-    dom.tHint.textContent = 'AI Kuning sedang bersiap melempar';
-  } else if (phase === 'moving') {
-    dom.status.textContent = sweepActive ? 'Menyapu!' : 'Batu meluncur';
-    dom.tHint.textContent = 'Tekan S untuk menyapu (kurangi gesekan & curl)';
-  } else if (phase === 'endScore') {
-    dom.status.textContent = 'Skor diperbarui';
-    dom.tHint.textContent = 'Klik End Berikutnya untuk lanjut';
-  } else {
-    dom.status.textContent = 'Selesai';
-    dom.tHint.textContent = 'Klik Main Lagi untuk mengulang';
-  }
-  dom.bMute.textContent = 'Suara: ' + (audio.isMuted() ? 'OFF' : 'ON');
+  if (phase === 'menu') status = 'Siap';
+  else if (phase === 'aim' || phase === 'power') status = phase === 'power' ? 'Atur kekuatan' : 'Siap lempar';
+  else if (phase === 'ai') status = 'AI berpikir…';
+  else if (phase === 'moving') status = sweepActive ? 'Menyapu!' : 'Batu meluncur';
+  else if (phase === 'endScore') status = 'Skor diperbarui';
+  else status = 'Selesai';
+  hud = { status, turn };
 }
 
 // ---- input ----
 function canvasPoint(ev) {
+  // pointer in world (sheet) coordinates, e.g. for aiming at the house on the right
   const rect = canvas.getBoundingClientRect();
-  return {
-    x: (ev.clientX - rect.left) * (canvas.width / rect.width),
-    y: (ev.clientY - rect.top) * (canvas.height / rect.height),
-  };
+  const lx = (ev.clientX - rect.left) * (layout.w / rect.width);
+  const ly = (ev.clientY - rect.top) * (layout.h / rect.height);
+  return screenToWorld(layout, lx, ly);
 }
 function updateAimFromPointer() {
   const dx = pointer.x - HACK_X, dy = pointer.y - HACK_Y;
   const d = Math.hypot(dx, dy);
-  if (d > 1) aimAngle = Math.atan2(dy, dx);
+  if (d > 1) {
+    const a = Math.atan2(dy, dx);
+    aimAngle = clamp(a, -Math.PI / 2 - AIM_SPAN, -Math.PI / 2 + AIM_SPAN);
+  }
   aimPower = clamp(d / POWER_DIST, 0.08, 1);
 }
 
@@ -287,6 +269,12 @@ window.addEventListener('mouseup', () => {
 });
 window.addEventListener('keydown', (ev) => {
   if (ev.key === 's' || ev.key === 'S') sweepActive = true;
+  if (ev.key === 'm' || ev.key === 'M') {
+    const m = !audio.isMuted();
+    audio.setMuted(m);
+    if (!m) { audio.unlockAudio(); audio.sfxClick(); }
+    syncUI();
+  }
   if (ev.key === ' ' || ev.key === 'Enter') {
     if (phase === 'endScore') { hideOverlay(); nextEnd(); }
     else if (phase === 'gameOver') { resetAll(); }
@@ -303,12 +291,6 @@ dom.bPrimary.addEventListener('click', () => {
 });
 dom.difficultyRow.querySelectorAll('button.diff').forEach(btn => {
   btn.addEventListener('click', () => { audio.unlockAudio(); startGame(btn.dataset.diff || 'medium'); });
-});
-dom.bMute.addEventListener('click', () => {
-  const m = !audio.isMuted();
-  audio.setMuted(m);
-  if (!m) { audio.unlockAudio(); audio.sfxClick(); }
-  syncUI();
 });
 
 // ---- particles ----
@@ -331,8 +313,15 @@ function spawnThrowFx() {
 function spawnSweepFx() {
   const m = stones.find(s => s.alive && !s.stopped);
   if (!m) return;
-  for (let i = 0; i < 2; i++) {
-    particles.push({ x: m.x + (Math.random() * 2 - 1) * 26, y: m.y + (Math.random() * 2 - 1) * 24, vx: (Math.random() * 2 - 1) * 70, vy: 35 + Math.random() * 90, life: 0.3 + Math.random() * 0.2, max: 0.5, r: 0.9 + Math.random() * 1.7, color: 'rgba(235,250,255,0.92)', kind: 'spark' });
+  for (let i = 0; i < 3; i++) {
+    const k = i === 0 ? 0 : (i === 1 ? -1 : 1);
+    particles.push({
+      x: m.x + k * 30 + (Math.random() * 2 - 1) * 8,
+      y: m.y - 34 + (Math.random() * 2 - 1) * 22,
+      vx: (Math.random() * 2 - 1) * 80, vy: 40 + Math.random() * 110,
+      life: 0.3 + Math.random() * 0.22, max: 0.52, r: 0.9 + Math.random() * 1.9,
+      color: 'rgba(238,251,255,0.94)', kind: 'spark',
+    });
   }
 }
 function updateParticles(dt) {
@@ -352,12 +341,26 @@ function buildView() {
     aimTrace = [];
     simulateShot(stones, TEAM_RED, aimAngle, aimPower, aimTrace);
   }
+  const live = phase !== 'menu' && phase !== 'endScore' && phase !== 'gameOver';
+  const inHouse = stones
+    .filter(s => s.alive && distToButton(s) <= HOUSE_R + STONE_R)
+    .sort((a, b) => distToButton(a) - distToButton(b));
+  const shot = inHouse.length
+    ? { team: inHouse[0].team, dist: distToButton(inHouse[0]), x: inHouse[0].x, y: inHouse[0].y }
+    : null;
+  const made = [0, 0];
+  for (let i = 0; i < throwCount; i++) made[teamForThrow(i)]++;
+  const stonesLeft = [Math.max(0, MAX_PER_END - made[0]), Math.max(0, MAX_PER_END - made[1])];
   return {
+    w: layout.w, h: layout.h, s: layout.s,
     stones, particles, phase, sweepActive, pointer, aimAngle, aimPower, aiAim, aimTrace,
     time: performance.now() / 1000,
+    endNo, totalEnds: TOTAL_ENDS, totalScore, endScore, endHistory, hammerTeam, throwCount,
+    maxPerEnd: MAX_PER_END, currentTeam: live ? currentTeam() : null, live,
+    status: hud.status, turn: hud.turn, shot, stonesLeft, muted: audio.isMuted(),
   };
 }
-function draw() { drawFrame(ctx, buildView()); }
+function draw() { drawFrame(ctx, pxScale, buildView()); }
 
 function onHit(impact, x, y) {
   spawnHitFx(x, y, impact);
@@ -423,7 +426,7 @@ function runDemo(name) {
   clearTimers();
   hideOverlay();
 
-  difficulty = 'medium'; endNo = 1; totalScore = [0, 0]; endScore = [0, 0];
+  difficulty = 'medium'; endNo = 1; totalScore = [0, 0]; endScore = [0, 0]; endHistory = [];
   stones = []; particles = []; hammerTeam = TEAM_YELLOW; throwCount = 0;
   sweepActive = false; dragging = false; aiAim = null;
   startEnd();
