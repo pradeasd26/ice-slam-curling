@@ -13,7 +13,8 @@
   #overlay { position: absolute; inset: 0; background: transparent; display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px; pointer-events: none; }
   #overlay.show { display: flex; }
   .card { pointer-events: auto; background: linear-gradient(160deg, rgba(18,38,60,.96), rgba(9,20,35,.96)); border: 1px solid rgba(140,200,240,.3); border-radius: 18px; padding: 22px 30px; max-width: 620px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
-  .card.compact { padding: 14px 26px; max-width: 580px; border-radius: 16px; }
+  #overlay.left { justify-content: flex-start; padding-left: clamp(20px, 3.6vw, 64px); }
+  .card.compact { padding: 14px 26px; width: min(372px, 34vw); max-width: 372px; border-radius: 16px; }
   .card.compact h1 { font-size: 26px; margin-bottom: 4px; }
   .card.compact p { font-size: 12.5px; line-height: 1.45; margin-bottom: 10px; }
   .card.compact button.primary { padding: 9px 24px; font-size: 14px; }

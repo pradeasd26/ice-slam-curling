@@ -78,6 +78,7 @@ function showMenu() {
   dom.difficultyRow.style.display = 'flex';
   dom.bPrimary.style.display = 'none';
   dom.card.classList.remove('compact');
+  dom.overlay.classList.remove('left');
   dom.oTitle.textContent = 'Ice Slam Curling';
   dom.oMsg.innerHTML = 'Geser kursor untuk mengarahkan batu dari hack. Tahan tombol kiri dan tarik untuk mengatur kekuatan, lalu lepas untuk melempar. Tekan <b>S</b> saat batu meluncur untuk menyapu. Kamu bermain sebagai <b style="color:#ff8080">Merah</b> melawan AI <b style="color:#ffd166">Kuning</b>.';
   dom.overlay.classList.add('show');
@@ -90,6 +91,7 @@ function showResult(title, msg, btn) {
   dom.oMsg.innerHTML = msg;
   dom.bPrimary.textContent = btn;
   dom.card.classList.add('compact');
+  dom.overlay.classList.add('left');
   dom.overlay.classList.add('show');
 }
 function hideOverlay() { dom.overlay.classList.remove('show'); }
@@ -349,7 +351,7 @@ function buildView() {
     ? { team: inHouse[0].team, dist: distToButton(inHouse[0]), x: inHouse[0].x, y: inHouse[0].y }
     : null;
   const made = [0, 0];
-  for (let i = 0; i < throwCount; i++) made[teamForThrow(i)]++;
+  for (const s of stones) if (s.delivered && s.alive) made[s.team]++;
   const stonesLeft = [Math.max(0, MAX_PER_END - made[0]), Math.max(0, MAX_PER_END - made[1])];
   return {
     w: layout.w, h: layout.h, s: layout.s,

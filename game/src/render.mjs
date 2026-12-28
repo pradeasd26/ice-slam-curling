@@ -650,70 +650,101 @@ function drawStone(ctx, s) {
 
 // ---------- sweeping crew ----------
 // Two sweepers (top-down figures) run ahead of the sliding stone, brooms brushing the ice.
-function drawSweeper(ctx, x, y, team, side, sweeping, time, seed) {
+function drawSweeper(ctx, x, y, team, side, sweeping, time, seed, reach) {
   const col = TEAM_COLOR[team], dark = TEAM_DARK[team];
   const amp = sweeping ? 10 : 2.5, freq = sweeping ? 15 : 4.5;
   const stroke = Math.sin(time * freq + seed) * amp;
+  const stride = Math.sin(time * (sweeping ? 13 : 8) + seed) * (sweeping ? 3 : 2);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(1.38, 1.38);
-  // shadow on the ice (light from screen upper-left = world (-x, +y))
-  ctx.fillStyle = 'rgba(0,14,30,0.32)';
-  ctx.beginPath(); ctx.ellipse(-3, 4, 14, 17, 0, 0, Math.PI * 2); ctx.fill();
 
-  // boots behind the body (towards the hack = +y)
-  ctx.fillStyle = '#172233';
-  ctx.beginPath(); ctx.ellipse(-5.4, 14 + Math.sin(time * freq + seed) * 2.6, 3.4, 4.8, 0.22, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(5.4, 14 - Math.sin(time * freq + seed) * 2.6, 3.4, 4.8, -0.22, 0, Math.PI * 2); ctx.fill();
+  // ground shadow, offset down-right (light from upper-left)
+  ctx.fillStyle = 'rgba(0,14,30,0.30)';
+  ctx.beginPath(); ctx.ellipse(2.5, 3.5, 15, 14.5, 0, 0, Math.PI * 2); ctx.fill();
 
-  // broom (drawn under the arms): stick from the hands to the brush head ahead (-y)
-  const bx = stroke, by = -31;
-  const gx = stroke * 0.25, gy = -9;
-  ctx.strokeStyle = '#b98a54'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(bx, by); ctx.stroke();
+  // legs + boots (walking behind the body towards +y)
+  ctx.strokeStyle = '#1d2c44'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-4.6, 5.5); ctx.lineTo(-5.4, 11 + stride); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(4.6, 5.5); ctx.lineTo(5.4, 11 - stride); ctx.stroke();
+  for (const b of [[-5.4, 12.2 + stride], [5.4, 12.2 - stride]]) {
+    ctx.fillStyle = '#101a2a';
+    ctx.beginPath(); ctx.ellipse(b[0], b[1], 3.2, 4.8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(150,190,225,0.32)';
+    ctx.beginPath(); ctx.ellipse(b[0], b[1] - 1.6, 2.1, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // broom shaft from the hands to the brush head ahead (-y)
+  const rc = reach || 33;
+  const bx = stroke, by = -rc;
+  const gx = stroke * 0.3, gy = -11.5;
+  ctx.strokeStyle = '#c59a63'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(gx, gy + 2); ctx.lineTo(bx, by); ctx.stroke();
+  // brush head (wide, warm bristles)
   ctx.save();
   ctx.translate(bx, by);
-  ctx.rotate(-stroke * 0.03 + side * 0.1);
-  ctx.fillStyle = '#5c3d22';
-  rrect(ctx, -11.5, -3.6, 23, 3.4, 1.7); ctx.fill();
-  ctx.fillStyle = sweeping ? '#f8e2a4' : '#e3c684';
-  rrect(ctx, -11.5, -0.6, 23, 6.4, 2.4); ctx.fill();
-  ctx.strokeStyle = 'rgba(120,86,40,0.6)'; ctx.lineWidth = 0.9;
-  for (let i = -8; i <= 8; i += 4) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 5.4); ctx.stroke(); }
+  ctx.rotate(-stroke * 0.035 + side * 0.1);
+  ctx.fillStyle = '#6b4a2a';
+  rrect(ctx, -14, -4.2, 28, 4, 2); ctx.fill();
+  ctx.fillStyle = sweeping ? '#fbe7ae' : '#e6ca8a';
+  rrect(ctx, -14, -0.8, 28, 7.2, 2.6); ctx.fill();
+  ctx.strokeStyle = 'rgba(110,78,36,0.65)'; ctx.lineWidth = 0.9;
+  for (let i = -11; i <= 11; i += 3.7) { ctx.beginPath(); ctx.moveTo(i, 0.4); ctx.lineTo(i + i * 0.06, 6); ctx.stroke(); }
   ctx.restore();
 
-  // jacket / torso
-  const jacket = ctx.createLinearGradient(-10, -12, 10, 14);
-  jacket.addColorStop(0, '#ffd0d0');
-  jacket.addColorStop(0.28, col); jacket.addColorStop(0.72, col); jacket.addColorStop(1, dark);
+  // shoulders / jacket: wider across (x), short front-to-back
+  const jacket = ctx.createLinearGradient(-13, -7, 11, 9);
+  jacket.addColorStop(0, '#ffe0e0');
+  jacket.addColorStop(0.22, col); jacket.addColorStop(0.7, col); jacket.addColorStop(1, dark);
   ctx.fillStyle = jacket;
-  ctx.beginPath(); ctx.ellipse(0, 1.5, 11.2, 14, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(16,10,14,0.5)'; ctx.lineWidth = 1.3;
-  ctx.beginPath(); ctx.ellipse(0, 1.5, 11.2, 14, 0, 0, Math.PI * 2); ctx.stroke();
-  // reflective stripe across the back
-  ctx.strokeStyle = 'rgba(255,246,224,0.8)'; ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.arc(0, 1.5, 9.8, Math.PI * 0.2, Math.PI * 0.8); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0.5, 13.2, 8.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(16,10,14,0.55)'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.ellipse(0, 0.5, 13.2, 8.4, 0, 0, Math.PI * 2); ctx.stroke();
+  // reflective stripes across both shoulders
+  ctx.strokeStyle = 'rgba(255,246,224,0.78)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-9.6, 4.4); ctx.lineTo(-6.4, 7.4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(9.6, 4.4); ctx.lineTo(6.4, 7.4); ctx.stroke();
 
-  // arms reaching forward to the broom handle
-  ctx.strokeStyle = dark; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-8.6, -3.5); ctx.lineTo(gx - 2.2, gy); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(8.6, -3.5); ctx.lineTo(gx + 2.2, gy); ctx.stroke();
-  ctx.fillStyle = '#f2c9a0';
-  ctx.beginPath(); ctx.arc(gx - 2.2, gy, 2.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(gx + 2.2, gy, 2.5, 0, Math.PI * 2); ctx.fill();
+  // arms: upper arm + forearm reaching forward to the broom handle, with gloves
+  for (const k of [-1, 1]) {
+    const sx0 = 11.2 * k, sy0 = 0.2;
+    const ex = gx + 3.8 * k, ey = gy + 1.4;
+    const mx = (sx0 + ex) / 2 + 2.6 * k, my = (sy0 + ey) / 2 + 0.8;
+    ctx.strokeStyle = k < 0 ? dark : col; ctx.lineWidth = 4.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(sx0, sy0); ctx.lineTo(mx, my); ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 3.8;
+    ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.fillStyle = '#243550';
+    ctx.beginPath(); ctx.arc(ex, ey, 2.7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(10,14,24,0.6)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(ex, ey, 2.7, 0, Math.PI * 2); ctx.stroke();
+  }
 
-  // beanie / head, a little ahead of the torso
-  const beanie = ctx.createRadialGradient(-2, -3, 0.8, 0, 0, 7.4);
-  beanie.addColorStop(0, '#fff2cf'); beanie.addColorStop(0.4, col); beanie.addColorStop(1, dark);
-  ctx.fillStyle = beanie;
-  ctx.beginPath(); ctx.arc(0, 0.5, 6.2, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(14,10,16,0.45)'; ctx.lineWidth = 1.1;
-  ctx.beginPath(); ctx.arc(0, 0.5, 6.2, 0, Math.PI * 2); ctx.stroke();
-  // white fold at the back of the beanie + pompom
-  ctx.strokeStyle = 'rgba(250,252,255,0.9)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, 0.5, 4.6, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+  // head seen from above (sits ahead of the shoulders, follows the broom a little)
+  const hx = stroke * 0.16, hy = -4.8;
+  const dome = ctx.createRadialGradient(hx - 1.5, hy - 2, 0.6, hx, hy, 5.8);
+  dome.addColorStop(0, '#fff0c8'); dome.addColorStop(0.45, col); dome.addColorStop(1, dark);
+  ctx.fillStyle = dome;
+  ctx.beginPath(); ctx.arc(hx, hy, 5.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(12,10,18,0.55)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(hx, hy, 5.3, 0, Math.PI * 2); ctx.stroke();
+  // knit ribs
+  ctx.strokeStyle = 'rgba(20,12,18,0.22)'; ctx.lineWidth = 0.9;
+  for (let a = 0; a < 8; a++) {
+    const ang = a * Math.PI / 4 + 0.35;
+    ctx.beginPath(); ctx.moveTo(hx + Math.cos(ang) * 1.8, hy + Math.sin(ang) * 1.8);
+    ctx.lineTo(hx + Math.cos(ang) * 4.8, hy + Math.sin(ang) * 4.8); ctx.stroke();
+  }
+  // white fold of the beanie at the back (+y) and the pompom on top
+  ctx.strokeStyle = 'rgba(250,252,255,0.92)'; ctx.lineWidth = 1.9;
+  ctx.beginPath(); ctx.arc(hx, hy, 4.3, Math.PI * 0.18, Math.PI * 0.82); ctx.stroke();
   ctx.fillStyle = '#fff6e0';
-  ctx.beginPath(); ctx.arc(0, 0.5, 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(hx, hy, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,100,70,0.5)'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.arc(hx, hy, 1.8, 0, Math.PI * 2); ctx.stroke();
+  // nose tip peeking out at the front (-y) so the facing direction reads
+  ctx.fillStyle = '#f2c9a0';
+  ctx.beginPath(); ctx.ellipse(hx, hy - 5.6, 1.5, 1.2, 0, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
@@ -724,12 +755,36 @@ function drawSweepers(ctx, view) {
   const sp = Math.hypot(moving.vx, moving.vy) || 1;
   const ux = moving.vx / sp, uy = moving.vy / sp;
   const px = -uy, py = ux;
-  const lead = 38, side = 31;
+  const lead = 4, side = 30, clear = 24;
   const sweeping = !!view.sweepActive;
+  const others = view.stones.filter(s => s.alive && s.delivered && s !== moving);
+  const pos = [];
   for (const k of [-1, 1]) {
-    const x = moving.x + ux * lead + px * side * k;
-    const y = moving.y + uy * lead + py * side * k;
-    drawSweeper(ctx, x, y, moving.team, k, sweeping, view.time, k > 0 ? 1.9 : 0.3);
+    let x = moving.x + ux * lead + px * side * k;
+    let y = moving.y + uy * lead + py * side * k;
+    // keep the sweepers clear of every other stone and of each other
+    for (let it = 0; it < 14; it++) {
+      let moved = false;
+      for (const o of others) {
+        const dx = x - o.x, dy = y - o.y, d = Math.hypot(dx, dy) || 0.001;
+        if (d < clear) { x += (dx / d) * (clear - d); y += (dy / d) * (clear - d); moved = true; }
+      }
+      for (const p of pos) {
+        const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy) || 0.001;
+        if (d < clear + 4) { x += (dx / d) * (clear + 4 - d); y += (dy / d) * (clear + 4 - d); moved = true; }
+      }
+      if (!moved) break;
+    }
+    pos.push({ x, y, k });
+  }
+  for (const p of pos) {
+    // shorten the broom stroke if another stone sits right in front of the sweeper
+    let reach = 33;
+    for (const o of others) {
+      const dx = o.x - p.x, dy = o.y - p.y;
+      if (dy < 0 && Math.abs(dx) < 18) reach = Math.min(reach, Math.max(16, -dy - 11));
+    }
+    drawSweeper(ctx, p.x, p.y, moving.team, p.k, sweeping, view.time, p.k > 0 ? 1.9 : 0.3, reach);
   }
 }
 
@@ -834,6 +889,12 @@ function drawParticles(ctx, particles) {
 }
 
 // ---------- HUD: top scoreboard ----------
+const CM_PER_UNIT = 183 / 110;   // house radius is 110 world units = 1.83 m in real curling
+function shotDistText(d) {
+  const cm = d * CM_PER_UNIT;
+  return cm < 1 ? 'di tombol!' : Math.round(cm) + ' cm dari tombol';
+}
+
 function miniStone(ctx, x, y, r, team) {
   const col = TEAM_COLOR[team], dark = TEAM_DARK[team];
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r * 1.1);
@@ -916,9 +977,9 @@ function drawScoreboard(ctx, V) {
     }
     // per-end cells
     const cellW = 24, gap = 4, gridX = side < 0 ? bx + colW - (ends * cellW + (ends - 1) * gap) : bx;
-    ctx.font = '800 8px system-ui, -apple-system, sans-serif';
     for (let i = 0; i < ends; i++) {
       const cx0 = gridX + i * (cellW + gap);
+      ctx.font = '800 8px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(190,216,240,0.7)';
       ctx.fillText('E' + (i + 1), cx0 + cellW / 2, y + 15);
@@ -1062,7 +1123,8 @@ function drawBottomPanel(ctx, V) {
     const d = V.shot.dist;
     ctx.font = '700 10.5px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#dcecfb';
-    ctx.fillText(d < 2.2 ? '· di tombol!' : '· ' + Math.round(d) + ' px dari tombol', sx + 23 + nw + 5, y + 41);
+    const dt = shotDistText(d);
+    ctx.fillText(dt === 'di tombol!' ? '· ' + dt : '· ' + dt, sx + 23 + nw + 5, y + 41);
   } else {
     ctx.textAlign = 'left';
     ctx.font = '700 10.5px system-ui, -apple-system, sans-serif';
